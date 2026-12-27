@@ -74,7 +74,9 @@ Na slici ispod prikazano je: Profil člana.
 
 ## 6. Prijave na turnire
 
-Prijava na turnire je jednostavna forma, ali sustav u pozadini radi nekoliko važnih provjera. Prikazuju se turniri u dostupnom razdoblju (u pravilu sljedećih 60 dana), ne dopušta se dvostruka aktivna prijava istog člana na isti turnir, a prijave na zaključane turnire nisu dopuštene.
+Na popisu su turniri u sljedećih 60 dana. Kad odabereš turnir, ispod odabira vidjet ćeš napomenu kluba i gumb `Poziv na turnir (PDF)` ako ih je klub dodao. Poziv se otvara u novoj kartici pa se možeš vratiti na započetu prijavu. U polje `Vaša napomena` možeš upisati svoju poruku klubu.
+
+Na isti se turnir možeš prijaviti jednom po stilu luka. Za drugi stil ispuni zasebnu prijavu. Svaka prijava ima svoju kotizaciju. Nakon zaključavanja prijava više se ne možeš prijaviti.
 
 Kategorija se može promijeniti. Sustav samo predlaže početnu kategoriju prema dobi i spolu člana, ali korisnik može odabrati drugu dostupnu kategoriju iz ponuđenog popisa.
 
