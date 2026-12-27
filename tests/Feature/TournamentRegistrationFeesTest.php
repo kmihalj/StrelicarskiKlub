@@ -36,6 +36,44 @@ class TournamentRegistrationFeesTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_registration_form_includes_only_available_tournament_notes_and_invitations_for_members_and_parents(): void
+    {
+        $member = $this->member();
+        $parent = User::query()->create([
+            'name' => 'Test roditelj', 'email' => Str::uuid().'@example.test',
+            'password' => 'test-password', 'rola' => 2, 'je_roditelj' => true,
+        ]);
+        $parent->djecaClanovi()->attach($member->clan_id);
+        $both = $this->tournament([
+            'napomena' => 'Provjera <opreme> & prijava',
+            'poziv_pdf_path' => 'pozivi-turnira/1/poziv.pdf',
+        ]);
+        $note = $this->tournament(['napomena' => 'Dvije smjene']);
+        $pdf = $this->tournament(['poziv_pdf_path' => 'pozivi-turnira/2/poziv.pdf']);
+        $empty = $this->tournament(['napomena' => '   ']);
+        $this->tournament([
+            'datum' => now()->addDays(61), 'napomena' => 'Izvan razdoblja',
+            'poziv_pdf_path' => 'pozivi-turnira/3/kasnije.pdf',
+        ]);
+
+        foreach ([$member, $parent] as $user) {
+            $this->actingAs($user)->get(route('javno.prijave_turnira.index'))
+                ->assertOk()
+                ->assertSee('data-detalji-turnira="'.$both->id.'" hidden', false)
+                ->assertSee('Provjera <opreme> & prijava')
+                ->assertDontSee('<opreme>', false)
+                ->assertSee(asset('storage/'.$both->poziv_pdf_path))
+                ->assertSee('data-detalji-turnira="'.$note->id.'" hidden', false)
+                ->assertSeeText('Dvije smjene')
+                ->assertSee('data-detalji-turnira="'.$pdf->id.'" hidden', false)
+                ->assertSee(asset('storage/'.$pdf->poziv_pdf_path))
+                ->assertDontSee('data-detalji-turnira="'.$empty->id.'"', false)
+                ->assertDontSeeText('Izvan razdoblja')
+                ->assertDontSee('kasnije.pdf')
+                ->assertSeeText('Vaša napomena');
+        }
+    }
+
     public function test_male_and_female_competition_categories_use_the_same_age_group_fee(): void
     {
         $turnir = $this->tournament();

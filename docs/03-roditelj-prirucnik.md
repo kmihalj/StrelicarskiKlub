@@ -45,6 +45,9 @@ Na slici ispod prikazano je: Pregled djeteta.
 ![07. Pregled djeteta](<screenshots/parent-member-role/07. Pregled djeteta.webp>)
 Na slici ispod prikazano je: Pregled podataka djeteta.
 ![08. Pregled podataka djeteta](<screenshots/parent-member-role/08. pregled podataka djeteta.webp>)
+
+Nakon odabira djeteta i turnira možeš pročitati napomenu kluba i otvoriti `Poziv na turnir (PDF)` ako su dostupni. Poziv se otvara u novoj kartici. U polje `Vaša napomena` možeš upisati poruku uz djetetovu prijavu.
+
 Na slici ispod prikazano je: Prijava djeteta na turnir.
 ![09. Prijava djeteta na turnir](<screenshots/parent-member-role/09. prijava djeteta na turnir.webp>)
 Na slici ispod prikazano je: Pregled prijave.

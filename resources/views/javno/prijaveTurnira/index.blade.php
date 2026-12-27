@@ -104,6 +104,26 @@
                             </div>
                         @endif
 
+                        @foreach($dostupniTurniri as $turnir)
+                            @continue(blank($turnir->napomena) && blank($turnir->poziv_pdf_path))
+                            <div class="col-12" data-detalji-turnira="{{ $turnir->id }}" hidden>
+                                <div class="bg-body-tertiary rounded border-start border-3 border-primary px-3 py-2 d-flex flex-column flex-md-row align-items-start align-items-md-center gap-2">
+                                    @if(filled($turnir->napomena))
+                                        <div class="flex-grow-1 text-break">
+                                            <div class="fw-semibold">Napomena turnira</div>
+                                            <div style="white-space: pre-line">{{ $turnir->napomena }}</div>
+                                        </div>
+                                    @endif
+                                    @if(filled($turnir->poziv_pdf_path))
+                                        <a href="{{ asset('storage/' . $turnir->poziv_pdf_path) }}"
+                                           class="btn btn-primary flex-shrink-0" target="_blank" rel="noopener noreferrer">
+                                            Poziv na turnir (PDF)<span class="visually-hidden"> – otvara se u novoj kartici</span>
+                                        </a>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
+
                         <div class="col-lg-4">
                             <label for="kategorija_id" class="form-label fw-semibold mb-1">Kategorija</label>
                             <select class="form-select" id="kategorija_id" name="kategorija_id"
@@ -148,7 +168,7 @@
                             <div class="form-text">* ako je obrok osiguran</div>
                         </div>
                         <div class="col-lg-8">
-                            <label for="napomena_clana" class="form-label fw-semibold mb-1">Napomena</label>
+                            <label for="napomena_clana" class="form-label fw-semibold mb-1">Vaša napomena</label>
                             <input type="text"
                                    class="form-control"
                                    id="napomena_clana"
@@ -422,6 +442,7 @@
             const kotizacijaInfoText = document.getElementById('kotizacija-info-text');
             const prijavljeniClanoviWrap = document.getElementById('prijavljeni-clanovi-wrap');
             const prijavljeniClanoviList = document.getElementById('prijavljeni-clanovi-list');
+            const detaljiTurnira = document.querySelectorAll('[data-detalji-turnira]');
 
             if (!(turnirSelect instanceof HTMLSelectElement) || !(kategorijaSelect instanceof HTMLSelectElement)) {
                 return;
@@ -809,33 +830,26 @@
                 kotizacijaInfoText.textContent = 'Način i iznos kotizacije još nisu definirani.';
             }
 
-            if (clanSelect) {
-                clanSelect.addEventListener('change', () => {
-                    updateTurniri();
-                    postaviDostupneDaneZaTurnir();
-                    updateKategorije(true);
-                    updatePrijavljeniClanovi();
-                    updateStilovi();
-                    updateKotizacijaInfo();
+            function osvjeziOdabraniTurnir() {
+                detaljiTurnira.forEach(detalji => {
+                    detalji.hidden = detalji.dataset.detaljiTurnira !== turnirSelect.value;
                 });
-            }
-
-            kategorijaSelect.addEventListener('change', updateKotizacijaInfo);
-
-            turnirSelect.addEventListener('change', () => {
                 postaviDostupneDaneZaTurnir();
                 updateKategorije(true);
                 updatePrijavljeniClanovi();
                 updateStilovi();
                 updateKotizacijaInfo();
+            }
+
+            clanSelect?.addEventListener('change', () => {
+                updateTurniri();
+                osvjeziOdabraniTurnir();
             });
+            kategorijaSelect.addEventListener('change', updateKotizacijaInfo);
+            turnirSelect.addEventListener('change', osvjeziOdabraniTurnir);
 
             updateTurniri();
-            updateStilovi();
-            postaviDostupneDaneZaTurnir();
-            updateKategorije(true);
-            updatePrijavljeniClanovi();
-            updateKotizacijaInfo();
+            osvjeziOdabraniTurnir();
         })();
     </script>
 @endsection
