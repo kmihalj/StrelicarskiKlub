@@ -72,20 +72,20 @@ Bootstrap admin je samo privremeni račun za inicijalni handover.
 
 ## Uvoz nadolazećih turnira (archery.hr)
 
-Import koristi novi HSS kalendar na `https://www.archery.hr/kalendar.php?lang=hr&module=1`.
+Naredba i administratorski gumb dohvaćaju tekuću i sljedeću godinu zasebno s [kalendara HSS-a](https://kalendar.archery.hr/). Opcijom `--year` možeš odabrati godinu ili ponoviti opciju za više godina. Uvoz preskače otkazane turnire, a prošle uključuje samo uz `--include-past`.
 
 ```bash
 php artisan turniri:import-archery
 ```
 
-Ako zapis s istim datumom i nazivom već postoji, import ga ažurira. Ako točan naziv nije pronađen, ali na isti datum postoji turnir s barem 50% sličnim nazivom, import ažurira taj postojeći zapis umjesto da kreira duplikat. U `--dry-run` načinu ispisuje se hoće li zapis biti `CREATE`, `UPDATE exact` ili `UPDATE similarity`.
+Uvoz prvo traži isti datum, naziv i mjesto. Ako nema točnog podudaranja, traži najsličniji naziv na isti datum uz prag sličnosti od 50 %. Prije spremanja možeš provjeriti planirane izmjene opcijom `--dry-run`. Opcija `--skip-existing` dopušta samo dodavanje novih turnira.
 
 Primjeri:
 
 ```bash
-php artisan turniri:import-archery --year=2026 --dry-run
-php artisan turniri:import-archery --year=2026
-php artisan turniri:import-archery --year=2026 --skip-existing
-php artisan turniri:import-archery --year=2026 --include-past
-php artisan turniri:import-archery --url="https://www.archery.hr/kalendar.php?lang=hr&module=1" --year=2026 --dry-run
+php artisan turniri:import-archery --year=2027 --dry-run
+php artisan turniri:import-archery --year=2027
+php artisan turniri:import-archery --year=2027 --skip-existing
+php artisan turniri:import-archery --year=2027 --include-past
+php artisan turniri:import-archery --url="https://kalendar.archery.hr/?year=2027" --year=2027 --dry-run
 ```

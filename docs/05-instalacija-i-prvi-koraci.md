@@ -131,31 +131,31 @@ Ako deploy pipeline odvojeno rješava migracije/seed, prilagodi naredbe prema pr
 
 ## 7. Uvoz nadolazećih turnira (archery.hr)
 
-Za uvoz kalendara koristi artisan komandu. Zadani izvor je novi HSS kalendar na `https://www.archery.hr/kalendar.php?lang=hr&module=1`.
+Naredba i administratorski gumb dohvaćaju tekuću i sljedeću godinu zasebno s [kalendara HSS-a](https://kalendar.archery.hr/). Opcijom `--year` možeš odabrati godinu ili ponoviti opciju za više godina. Uvoz preskače otkazane turnire, a prošle uključuje samo uz `--include-past`.
 
 ```bash
 php artisan turniri:import-archery
 ```
 
-Import prvo traži postojeći zapis s istim datumom, nazivom i mjestom. Ako ga ne nađe, na istom datumu traži najbolji naziv s barem 50% sličnosti i ažurira taj postojeći zapis umjesto stvaranja duplikata. U `--dry-run` načinu ispisuje se planirana akcija: `CREATE`, `UPDATE exact` ili `UPDATE similarity`.
+Uvoz prvo traži isti datum, naziv i mjesto. Ako nema točnog podudaranja, traži najsličniji naziv na isti datum uz prag sličnosti od 50 %. Prije spremanja možeš provjeriti planirane izmjene opcijom `--dry-run`. Opcija `--skip-existing` dopušta samo dodavanje novih turnira.
 
 Česti primjeri:
 
 ```bash
 # pregled bez upisa
-php artisan turniri:import-archery --year=2026 --dry-run
+php artisan turniri:import-archery --year=2027 --dry-run
 
 # uvoz nadolazećih turnira za godinu
-php artisan turniri:import-archery --year=2026
+php artisan turniri:import-archery --year=2027
 
 # samo novi zapisi
-php artisan turniri:import-archery --year=2026 --skip-existing
+php artisan turniri:import-archery --year=2027 --skip-existing
 
 # uključi i prošle turnire
-php artisan turniri:import-archery --year=2026 --include-past
+php artisan turniri:import-archery --year=2027 --include-past
 
 # ručno zadani izvor kalendara
-php artisan turniri:import-archery --url="https://www.archery.hr/kalendar.php?lang=hr&module=1" --year=2026 --dry-run
+php artisan turniri:import-archery --url="https://kalendar.archery.hr/?year=2027" --year=2027 --dry-run
 ```
 
 ## 8. Kratka provjera nakon instalacije

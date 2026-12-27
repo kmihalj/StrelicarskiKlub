@@ -9,13 +9,17 @@ use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use Illuminate\Console\Command;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use UnexpectedValueException;
 
 class ImportArcheryKalendarTurniri extends Command
 {
-    private const DEFAULT_SOURCE_URL = 'https://www.archery.hr/kalendar.php?lang=hr&module=1';
+    private const DEFAULT_SOURCE_URL = 'https://kalendar.archery.hr/';
 
     private const TITLE_UPDATE_SIMILARITY_THRESHOLD = 50.0;
 
@@ -31,41 +35,90 @@ class ImportArcheryKalendarTurniri extends Command
 
     public function handle(): int
     {
-        $url = trim((string) ($this->option('url') ?: self::DEFAULT_SOURCE_URL));
-        if ($url === '') {
+        $customUrl = trim((string) $this->option('url'));
+        if ($this->option('url') !== null && $customUrl === '') {
             $this->error('URL izvora ne može biti prazan.');
 
             return self::FAILURE;
         }
 
-        $years = collect((array) $this->option('year'))
-            ->map(static fn (mixed $value): int => (int) $value)
-            ->filter(static fn (int $value): bool => $value > 0)
-            ->unique()
-            ->values();
-        $yearFilter = $years->isNotEmpty() ? $years->all() : null;
+        $requestedYears = (array) $this->option('year');
+        foreach ($requestedYears as $year) {
+            if (! preg_match('/^[1-9]\d{3}$/D', (string) $year)) {
+                $this->error('Navedite četveroznamenkastu godinu.');
 
+                return self::FAILURE;
+            }
+        }
+        $years = array_unique(array_map('intval', $requestedYears));
+        if ($customUrl !== '') {
+            $sources = [$customUrl => $years ?: null];
+        } else {
+            $sources = [];
+            foreach ($years ?: [now()->year, now()->year + 1] as $year) {
+                $sources[self::DEFAULT_SOURCE_URL.'?year='.$year] = [$year];
+            }
+        }
+
+        $records = [];
+        foreach ($sources as $url => $yearFilter) {
+            $this->info('Dohvaćam kalendar s: '.$url);
+            try {
+                $response = Http::timeout(15)->retry(2, 300, throw: false)->get($url);
+                if ($customUrl === '' && $response->notFound() && $yearFilter[0] > now()->year) {
+                    $this->warn('Kalendar za '.$yearFilter[0].'. još nije dostupan.');
+
+                    continue;
+                }
+                if (! $response->successful()) {
+                    $this->error('Neuspješno dohvaćanje kalendara. HTTP: '.$response->status());
+
+                    return self::FAILURE;
+                }
+
+                $rows = $this->parseRowsFromHtml($response->body(), $yearFilter);
+            } catch (ConnectionException|UnexpectedValueException $e) {
+                $this->error('Greška pri čitanju kalendara: '.$e->getMessage());
+
+                return self::FAILURE;
+            }
+
+            if ($rows === []) {
+                $this->warn('Nema pronađenih turnira za odabranu godinu.');
+
+                continue;
+            }
+            $this->line('Pronađeno turnira: '.count($rows));
+            array_push($records, ...$rows);
+        }
+
+        if ($records === []) {
+            return self::SUCCESS;
+        }
+
+        if ($this->option('dry-run')) {
+            return $this->importRecords($records);
+        }
+
+        $result = Cache::lock('turniri:import-archery', 120)
+            ->get(fn () => DB::transaction(fn () => $this->importRecords($records)));
+        if ($result === false) {
+            $this->warn('Uvoz turnira već je u tijeku. Osvježite popis za nekoliko trenutaka.');
+
+            return self::FAILURE;
+        }
+
+        return $result;
+    }
+
+    private function importRecords(array $records): int
+    {
         $includePast = (bool) $this->option('include-past');
         $dryRun = (bool) $this->option('dry-run');
         $skipExisting = (bool) $this->option('skip-existing');
         $fallbackTipId = (int) ($this->option('tip-fallback-id') ?? 0);
         if ($fallbackTipId <= 0) {
             $fallbackTipId = null;
-        }
-
-        $this->info('Dohvaćam kalendar s: '.$url);
-        $response = Http::timeout(30)->retry(2, 300)->get($url);
-        if (! $response->successful()) {
-            $this->error('Neuspješno dohvaćanje kalendara. HTTP: '.$response->status());
-
-            return self::FAILURE;
-        }
-
-        $records = $this->parseRowsFromHtml($response->body(), $yearFilter);
-        if (count($records) === 0) {
-            $this->warn('Nema pronađenih redaka za zadane kriterije.');
-
-            return self::SUCCESS;
         }
 
         $tipovi = TipoviTurnira::query()->get(['id', 'naziv']);
@@ -134,16 +187,36 @@ class ImportArcheryKalendarTurniri extends Command
                 (string) $record['naziv'],
                 (string) $record['mjesto'],
             );
-            $turnir = $match['turnir'];
+            $turnir = $match['turnir'] ?? new NadolazeciTurnir;
             $matchType = $match['type'];
             $matchSimilarity = $match['similarity'];
 
+            $changes = [
+                'naziv' => trim($record['naziv']),
+                'organizator' => $this->normalizeText($record['organizator']),
+                'mjesto' => trim($record['mjesto']),
+                'datum' => $datumOd->toDateString(),
+                'datum_do' => $datumDo?->toDateString(),
+                'tipovi_turnira_id' => $tipId,
+            ];
+            if (blank($turnir->napomena) || preg_match('/^(Turnir traje dva dana|Višednevni turnir): [\d.\s–—i-]+$/u', $turnir->napomena)) {
+                $changes['napomena'] = $napomena;
+            }
+            $detail = $matchType === 'similarity'
+                ? $this->formatSimilarityUpdateDetail($turnir, $record['naziv'], $matchSimilarity)
+                : null;
+            $turnir->fill($changes);
+            $skip = $turnir->exists && ($skipExisting || ! $turnir->isDirty());
+            if ($skip) {
+                $skippedExisting++;
+            }
+
             if ($dryRun) {
                 $this->line('[DRY-RUN] '.$this->describeImportAction(
-                    $turnir,
+                    $match['turnir'],
                     $matchType,
                     $matchSimilarity,
-                    $skipExisting,
+                    $skip,
                 ).' | '.$datumOd->format('d.m.Y.')
                     .($datumDo ? ' - '.$datumDo->format('d.m.Y.') : '')
                     .' | '.$record['naziv'].' | '.$record['disciplina'].' -> tip ID '.$tipId);
@@ -151,29 +224,17 @@ class ImportArcheryKalendarTurniri extends Command
                 continue;
             }
 
-            if (! $turnir instanceof NadolazeciTurnir) {
-                $turnir = new NadolazeciTurnir;
+            if ($skip) {
+                continue;
+            }
+            if (! $turnir->exists) {
                 $created++;
             } else {
-                if ($skipExisting) {
-                    $skippedExisting++;
-
-                    continue;
-                }
-
                 $updated++;
-                if ($matchType === 'similarity') {
-                    $similarityUpdateDetails[] = $this->formatSimilarityUpdateDetail($turnir, (string) $record['naziv'], $matchSimilarity);
+                if ($detail !== null) {
+                    $similarityUpdateDetails[] = $detail;
                 }
             }
-
-            $turnir->naziv = trim((string) $record['naziv']);
-            $turnir->organizator = $this->normalizeText((string) $record['organizator']);
-            $turnir->mjesto = trim((string) $record['mjesto']);
-            $turnir->datum = $datumOd->toDateString();
-            $turnir->datum_do = $datumDo?->toDateString();
-            $turnir->napomena = $napomena;
-            $turnir->tipovi_turnira_id = (int) $tipId;
             $turnir->updated_by = null;
             $turnir->save();
         }
@@ -247,7 +308,7 @@ class ImportArcheryKalendarTurniri extends Command
         $bestSimilarity = 0.0;
         $candidates = NadolazeciTurnir::query()
             ->whereDate('datum', $datumOd->toDateString())
-            ->get(['id', 'naziv', 'mjesto', 'datum']);
+            ->get();
 
         foreach ($candidates as $candidate) {
             if (! $candidate instanceof NadolazeciTurnir) {
@@ -292,7 +353,7 @@ class ImportArcheryKalendarTurniri extends Command
         }
 
         if ($matchType === 'similarity') {
-            return 'UPDATE similarity '.round($similarity).'% (postojeći ID '.$turnir->id.': '.$turnir->naziv.')';
+            return 'UPDATE similarity '.round($similarity).'% (postojeći ID '.$turnir->id.': '.$turnir->getOriginal('naziv').')';
         }
 
         return 'UPDATE exact (postojeći ID '.$turnir->id.')';
@@ -309,17 +370,68 @@ class ImportArcheryKalendarTurniri extends Command
     private function parseRowsFromHtml(string $html, ?array $yearFilter = null): array
     {
         $dom = new DOMDocument('1.0', 'UTF-8');
-        libxml_use_internal_errors(true);
-        $dom->loadHTML('<?xml encoding="UTF-8">'.$html);
-        libxml_clear_errors();
-
-        $xpath = new DOMXPath($dom);
-        $rows = $this->parseRowsFromKalendarModule($xpath, $yearFilter);
-        if (count($rows) > 0) {
-            return $rows;
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $dom->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
         }
 
-        return $this->parseRowsFromLegacyTables($xpath, $dom, $yearFilter);
+        $xpath = new DOMXPath($dom);
+        $events = $xpath->query("//tr[td[@data-label='Datum'] and td[@data-label='Naziv']]");
+        if ($events->length > 0) {
+            return $this->parseCalendarTable($xpath, $events, $yearFilter);
+        }
+        if ($xpath->evaluate("boolean(//*[contains(@class, 'kal-godina-blok')])")) {
+            return $this->parseRowsFromKalendarModule($xpath, $yearFilter);
+        }
+        if ($xpath->evaluate("boolean(//table[starts-with(@id, 'tbl_')])")) {
+            return $this->parseRowsFromLegacyTables($xpath, $dom, $yearFilter);
+        }
+
+        throw new UnexpectedValueException('Nije prepoznat format kalendara. Provjerite izvor.');
+    }
+
+    /**
+     * @return array<int, array{year:int,naziv:string,organizator:string,mjesto:string,datum_raw:string,disciplina:string}>
+     */
+    private function parseCalendarTable(DOMXPath $xpath, iterable $events, ?array $yearFilter): array
+    {
+        // Za neobjavljene godine HSS vraća posljednji kalendar.
+        // HSS serves the last published calendar for unavailable years.
+        $selectedYear = (int) $xpath->evaluate("string(//select[@name='year']/option[@selected]/@value)");
+        $rows = [];
+        foreach ($events as $event) {
+            $meta = [];
+            /** @var DOMElement $cell */
+            foreach ($xpath->query('./td[@data-label]', $event) as $cell) {
+                $label = $this->normalizeMetaLabel($cell->getAttribute('data-label'));
+                $meta[$label] = $label === 'naziv'
+                    ? $this->extractTitle($cell)
+                    : $this->normalizeText($cell->textContent);
+            }
+            if (str_starts_with(mb_strtolower($meta['status'] ?? ''), 'otkaz')) {
+                continue;
+            }
+            if (! isset($meta['naziv'], $meta['datum'], $meta['mjesto'], $meta['format'])) {
+                throw new UnexpectedValueException('U retku kalendara nedostaje naziv, datum, mjesto ili format turnira.');
+            }
+            $year = preg_match('/\b(\d{4})\b/', $meta['datum'], $match) ? (int) $match[1] : $selectedYear;
+            if ($yearFilter !== null && ! in_array($year, $yearFilter, true)) {
+                continue;
+            }
+            $rows[] = [
+                'year' => $year,
+                'naziv' => $meta['naziv'],
+                'organizator' => $meta['organizator'] ?? '',
+                'mjesto' => $meta['mjesto'],
+                'datum_raw' => $meta['datum'],
+                'disciplina' => $meta['format'],
+            ];
+        }
+
+        return $rows;
     }
 
     /**
@@ -353,7 +465,7 @@ class ImportArcheryKalendarTurniri extends Command
             foreach ($items as $item) {
                 $titleNodes = $xpath->query(".//*[contains(concat(' ', normalize-space(@class), ' '), ' kal-accordion-title ')]", $item);
                 $titleNode = $titleNodes !== false ? $titleNodes->item(0) : null;
-                $naziv = $titleNode instanceof DOMElement ? $this->extractKalendarModuleTitle($titleNode) : null;
+                $naziv = $titleNode instanceof DOMElement ? $this->extractTitle($titleNode) : null;
                 $meta = $this->extractKalendarModuleMeta($xpath, $item);
 
                 $organizator = $meta['organizator'] ?? '';
@@ -423,7 +535,7 @@ class ImportArcheryKalendarTurniri extends Command
         return $meta;
     }
 
-    private function extractKalendarModuleTitle(DOMElement $titleNode): ?string
+    private function extractTitle(DOMElement $titleNode): ?string
     {
         $text = '';
         foreach ($titleNode->childNodes as $childNode) {
@@ -646,8 +758,7 @@ class ImportArcheryKalendarTurniri extends Command
             [$od, $do] = [$do, $od];
         }
 
-        $days = $od->diffInDays($do);
-        $notePrefix = $days === 1 ? 'Turnir traje dva dana: ' : 'Višednevni turnir: ';
+        $notePrefix = $od->copy()->addDay()->isSameDay($do) ? 'Turnir traje dva dana: ' : 'Višednevni turnir: ';
 
         return [
             'datum_od' => $od,
@@ -719,6 +830,10 @@ class ImportArcheryKalendarTurniri extends Command
 
         if (str_contains($disciplineNorm, '2X18')) {
             return $findByContains('2X18');
+        }
+
+        if (str_contains($disciplineNorm, '3X18')) {
+            return $findByContains('3X18');
         }
 
         foreach ($tipNormList as $tip) {
