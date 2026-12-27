@@ -61,6 +61,7 @@ class ReferenceDataSeeder extends Seeder
                 ['id' => 7, 'naziv' => 'WA 900', 'created_at' => $now, 'updated_at' => $now],
                 ['id' => 8, 'naziv' => 'Field 12+12', 'created_at' => $now, 'updated_at' => $now],
                 ['id' => 9, 'naziv' => '2D', 'created_at' => $now, 'updated_at' => $now],
+                ['id' => 12, 'naziv' => '3x18 BIG TEN', 'created_at' => $now, 'updated_at' => $now],
             ];
 
             DB::table('tipovi_turniras')->upsert($types, ['id'], ['naziv', 'updated_at']);
@@ -111,6 +112,11 @@ class ReferenceDataSeeder extends Seeder
                 ['id' => 43, 'naziv' => '7', 'tipovi_turnira_id' => 9, 'created_at' => $now, 'updated_at' => $now],
                 ['id' => 44, 'naziv' => '0', 'tipovi_turnira_id' => 9, 'created_at' => $now, 'updated_at' => $now],
                 ['id' => 45, 'naziv' => 'Ukupno', 'tipovi_turnira_id' => 9, 'created_at' => $now, 'updated_at' => $now],
+
+                ['id' => 46, 'naziv' => '1. krug', 'tipovi_turnira_id' => 12, 'created_at' => $now, 'updated_at' => $now],
+                ['id' => 47, 'naziv' => '2. krug', 'tipovi_turnira_id' => 12, 'created_at' => $now, 'updated_at' => $now],
+                ['id' => 48, 'naziv' => '3. krug', 'tipovi_turnira_id' => 12, 'created_at' => $now, 'updated_at' => $now],
+                ['id' => 49, 'naziv' => 'Ukupno', 'tipovi_turnira_id' => 12, 'created_at' => $now, 'updated_at' => $now],
             ];
 
             DB::table('polja_za_tipove_turniras')->upsert($fields, ['id'], ['naziv', 'tipovi_turnira_id', 'updated_at']);
